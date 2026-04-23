@@ -6,7 +6,7 @@ const api = axios.create({
   headers: { "Content-Type": "application/json" },
 });
 
-// ─── Products ─────────────────────────────────────────────────────────────────
+// Products
 export const fetchProducts = async (params = {}) => {
   const res = await api.get("/products", { params });
   return res.data;
@@ -32,9 +32,20 @@ export const deleteProduct = async (id) => {
   return res.data;
 };
 
-// ─── Categories ───────────────────────────────────────────────────────────────
+// Categories 
 export const fetchCategories = async () => {
   const res = await api.get("/categories");
+  return res.data;
+};
+
+// Image Upload 
+export const uploadImage = async (file) => {
+  const formData = new FormData();
+  formData.append("image", file);
+  const res = await axios.post("/api/upload-image", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+    timeout: 30000,
+  });
   return res.data;
 };
 

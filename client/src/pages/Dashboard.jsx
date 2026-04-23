@@ -9,6 +9,7 @@ import {
 import ProductCard from "../components/ProductCard";
 import ProductRow from "../components/ProductRow";
 import ProductModal from "../components/ProductModal";
+import ProductDetailModal from "../components/ProductDetailModal";
 import LoadingGrid from "../components/LoadingGrid";
 import SearchBar from "../components/SearchBar";
 import StatsBar from "../components/StatsBar";
@@ -21,12 +22,13 @@ const Dashboard = ({ onToast, externalModalTrigger, onExternalModalClose, onProd
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [search, setSearch] = useState("");
-  const [view, setView] = useState("grid"); // "grid" | "list"
+  const [view, setView] = useState("grid");
   const [modalOpen, setModalOpen] = useState(false);
   const [editProduct, setEditProduct] = useState(null);
+  const [detailProduct, setDetailProduct] = useState(null); // for detail modal
   const searchTimer = useRef(null);
 
-  // Handle external modal trigger from Navbar
+  // Handle "Add Product" from Navbar
   useEffect(() => {
     if (externalModalTrigger) {
       setEditProduct(null);
@@ -35,14 +37,12 @@ const Dashboard = ({ onToast, externalModalTrigger, onExternalModalClose, onProd
     }
   }, [externalModalTrigger, onExternalModalClose]);
 
-  // Expose product count to parent
+  // Expose product count upward
   useEffect(() => {
-    if (!loading && !error) {
-      onProductCountChange?.(products.length);
-    }
+    if (!loading && !error) onProductCountChange?.(products.length);
   }, [products, loading, error, onProductCountChange]);
 
-  // ── Load products ─────────────────────────────────────────────────────────
+  // ── Load products ────────────────────────────────────────
   const loadProducts = useCallback(async (searchTerm = "") => {
     setLoading(true);
     setError(null);
@@ -59,14 +59,11 @@ const Dashboard = ({ onToast, externalModalTrigger, onExternalModalClose, onProd
     }
   }, []);
 
-  // ── Load categories ───────────────────────────────────────────────────────
   const loadCategories = useCallback(async () => {
     try {
       const res = await fetchCategories();
       setCategories(res.data || []);
-    } catch (_) {
-      // Categories are optional, fail silently
-    }
+    } catch (_) {}
   }, []);
 
   useEffect(() => {
@@ -74,14 +71,14 @@ const Dashboard = ({ onToast, externalModalTrigger, onExternalModalClose, onProd
     loadCategories();
   }, [loadProducts, loadCategories]);
 
-  // ── Debounced search ──────────────────────────────────────────────────────
+  // ── Debounced search ─────────────────────────────────────
   const handleSearch = (value) => {
     setSearch(value);
     clearTimeout(searchTimer.current);
     searchTimer.current = setTimeout(() => loadProducts(value), 450);
   };
 
-  // ── CRUD handlers ─────────────────────────────────────────────────────────
+  // ── CRUD ─────────────────────────────────────────────────
   const handleSave = async (data) => {
     if (editProduct) {
       const res = await updateProduct(editProduct.id, data);
@@ -107,22 +104,21 @@ const Dashboard = ({ onToast, externalModalTrigger, onExternalModalClose, onProd
   const openAdd = () => { setEditProduct(null); setModalOpen(true); };
   const openEdit = (product) => { setEditProduct(product); setModalOpen(true); };
   const closeModal = () => { setModalOpen(false); setEditProduct(null); };
+  const openDetail = (product) => setDetailProduct(product);
+  const closeDetail = () => setDetailProduct(null);
 
-  // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <main className="max-w-7xl mx-auto px-6 py-8">
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
       {/* Page header */}
-      <div className="mb-8">
-        <h1 className="font-display font-bold text-2xl text-slate-900 mb-1">Product Catalog</h1>
+      <div className="mb-6 sm:mb-8">
+        <h1 className="font-display font-bold text-xl sm:text-2xl text-slate-900 mb-1">Product Catalog</h1>
         <p className="text-sm font-body text-slate-400">
           Manage and sync your WooCommerce products from one place.
         </p>
       </div>
 
-      {/* Stats — only show when data loaded */}
-      {!loading && !error && products.length > 0 && (
-        <StatsBar products={products} />
-      )}
+      {/* Stats */}
+      {!loading && !error && products.length > 0 && <StatsBar products={products} />}
 
       {/* Search + controls */}
       <SearchBar
@@ -134,7 +130,7 @@ const Dashboard = ({ onToast, externalModalTrigger, onExternalModalClose, onProd
         onViewChange={setView}
       />
 
-      {/* Content area */}
+      {/* Content */}
       {loading ? (
         <LoadingGrid count={8} />
       ) : error ? (
@@ -142,19 +138,19 @@ const Dashboard = ({ onToast, externalModalTrigger, onExternalModalClose, onProd
       ) : products.length === 0 ? (
         <EmptyState search={search} onAddProduct={openAdd} />
       ) : view === "grid" ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
           {products.map((product) => (
             <ProductCard
               key={product.id}
               product={product}
               onEdit={openEdit}
               onDelete={handleDelete}
+              onViewDetail={openDetail}
             />
           ))}
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          {/* List header */}
           <div className="hidden md:grid grid-cols-[3fr_1.5fr_1.5fr_1.5fr_auto] gap-4 px-5 py-2">
             <span className="text-xs font-body font-semibold text-slate-400 uppercase tracking-wider">Product</span>
             <span className="text-xs font-body font-semibold text-slate-400 uppercase tracking-wider">Category</span>
@@ -168,12 +164,12 @@ const Dashboard = ({ onToast, externalModalTrigger, onExternalModalClose, onProd
               product={product}
               onEdit={openEdit}
               onDelete={handleDelete}
+              onViewDetail={openDetail}
             />
           ))}
         </div>
       )}
 
-      {/* Product count footer */}
       {!loading && !error && products.length > 0 && (
         <div className="mt-8 text-center">
           <p className="text-xs font-body text-slate-300">
@@ -183,7 +179,7 @@ const Dashboard = ({ onToast, externalModalTrigger, onExternalModalClose, onProd
         </div>
       )}
 
-      {/* Modal */}
+      {/* Add / Edit modal */}
       <ProductModal
         isOpen={modalOpen}
         onClose={closeModal}
@@ -191,6 +187,16 @@ const Dashboard = ({ onToast, externalModalTrigger, onExternalModalClose, onProd
         categories={categories}
         editProduct={editProduct}
       />
+
+      {/* Detail view modal */}
+      {detailProduct && (
+        <ProductDetailModal
+          product={detailProduct}
+          onClose={closeDetail}
+          onEdit={openEdit}
+          onDelete={handleDelete}
+        />
+      )}
     </main>
   );
 };
