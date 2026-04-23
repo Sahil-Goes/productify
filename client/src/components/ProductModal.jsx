@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import { uploadImage } from "../api/products";
 
 const EMPTY_FORM = {
   name: "",
@@ -13,17 +14,21 @@ const ProductModal = ({ isOpen, onClose, onSave, categories, editProduct }) => {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState({});
-
+  const [images, setImages] = useState([]); // [{ src, id?, preview? }]
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const fileInputRef = useRef(null);
   const isEdit = Boolean(editProduct);
+
+  const stripHtml = (html) => {
+    const tmp = document.createElement("div");
+    tmp.innerHTML = html || "";
+    return tmp.textContent || tmp.innerText || "";
+  };
 
   useEffect(() => {
     if (isOpen) {
       if (editProduct) {
-        const stripHtml = (html) => {
-          const tmp = document.createElement("div");
-          tmp.innerHTML = html || "";
-          return tmp.textContent || tmp.innerText || "";
-        };
         setForm({
           name: editProduct.name || "",
           regular_price: editProduct.regular_price || editProduct.price || "",
@@ -32,10 +37,13 @@ const ProductModal = ({ isOpen, onClose, onSave, categories, editProduct }) => {
           status: editProduct.status || "publish",
           categoryName: editProduct.categories?.[0]?.name || "",
         });
+        setImages(editProduct.images?.map((img) => ({ src: img.src, id: img.id })) || []);
       } else {
         setForm(EMPTY_FORM);
+        setImages([]);
       }
       setErrors({});
+      setUploadError("");
     }
   }, [isOpen, editProduct]);
 
@@ -52,21 +60,53 @@ const ProductModal = ({ isOpen, onClose, onSave, categories, editProduct }) => {
     if (errors[name]) setErrors((prev) => ({ ...prev, [name]: "" }));
   };
 
-  const handleSubmit = async (e) => {
+  const handleFileSelect = async (e) => {
+    const files = Array.from(e.target.files);
+    if (!files.length) return;
+    setUploadError("");
+    setUploading(true);
+
+    for (const file of files) {
+      try {
+        const result = await uploadImage(file);
+        if (result.success) {
+          setImages((prev) => [...prev, { src: result.url, id: result.id }]);
+        } else {
+          setUploadError(result.message || "Upload failed");
+        }
+      } catch (err) {
+        const msg = err.response?.data?.message || err.message || "Upload failed";
+        setUploadError(msg);
+      }
+    }
+    setUploading(false);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const removeImage = (index) => {
+    setImages((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleDrop = (e) => {
     e.preventDefault();
+    const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith("image/"));
+    if (files.length) {
+      const fakeEvent = { target: { files } };
+      handleFileSelect(fakeEvent);
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e?.preventDefault();
     const errs = validate();
     if (Object.keys(errs).length) { setErrors(errs); return; }
 
     setSaving(true);
     try {
-      // Find matching category or use name as-is
       let catPayload = [];
       if (form.categoryName.trim()) {
-        const match = categories.find(
-          (c) => c.name.toLowerCase() === form.categoryName.toLowerCase()
-        );
-        if (match) catPayload = [{ id: match.id }];
-        else catPayload = [{ name: form.categoryName.trim() }];
+        const match = categories.find((c) => c.name.toLowerCase() === form.categoryName.toLowerCase());
+        catPayload = match ? [{ id: match.id }] : [{ name: form.categoryName.trim() }];
       }
 
       await onSave({
@@ -76,6 +116,7 @@ const ProductModal = ({ isOpen, onClose, onSave, categories, editProduct }) => {
         short_description: form.short_description,
         status: form.status,
         categories: catPayload,
+        images: images.map((img) => ({ src: img.src, ...(img.id && { id: img.id }) })),
       });
 
       onClose();
@@ -90,14 +131,19 @@ const ProductModal = ({ isOpen, onClose, onSave, categories, editProduct }) => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop animate-fade-in"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 modal-backdrop animate-fade-in"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl animate-slide-up max-h-[90vh] flex flex-col">
+      <div className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-xl animate-slide-up max-h-[95vh] sm:max-h-[90vh] flex flex-col">
+        {/* Mobile drag handle */}
+        <div className="sm:hidden flex justify-center pt-3 pb-1">
+          <div className="w-10 h-1 bg-surface-200 rounded-full" />
+        </div>
+
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-surface-100">
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 sm:py-5 border-b border-surface-100">
           <div>
-            <h2 className="font-display font-bold text-lg text-slate-900">
+            <h2 className="font-display font-bold text-base sm:text-lg text-slate-900">
               {isEdit ? "Edit Product" : "Add New Product"}
             </h2>
             <p className="text-xs font-body text-slate-400 mt-0.5">
@@ -114,13 +160,88 @@ const ProductModal = ({ isOpen, onClose, onSave, categories, editProduct }) => {
           </button>
         </div>
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+        {/* Scrollable form body */}
+        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-4">
           {errors.submit && (
             <div className="p-3 bg-red-50 border border-red-100 rounded-xl text-sm font-body text-red-600">
               {errors.submit}
             </div>
           )}
+
+          {/* Image Upload Zone */}
+          <div>
+            <label className="block text-sm font-body font-medium text-slate-700 mb-2">
+              Product Images
+            </label>
+
+            {/* Drop zone */}
+            <div
+              onDrop={handleDrop}
+              onDragOver={(e) => e.preventDefault()}
+              onClick={() => fileInputRef.current?.click()}
+              className="relative border-2 border-dashed border-surface-200 hover:border-brand-300 rounded-xl p-4 text-center cursor-pointer transition-colors group bg-surface-50 hover:bg-brand-50/30"
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handleFileSelect}
+                className="hidden"
+              />
+              {uploading ? (
+                <div className="flex flex-col items-center gap-2 py-2">
+                  <svg className="animate-spin text-brand-500" width="24" height="24" viewBox="0 0 24 24" fill="none">
+                    <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" strokeDasharray="42" strokeDashoffset="14" />
+                  </svg>
+                  <p className="text-sm font-body text-brand-600 font-medium">Uploading to WordPress...</p>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-1.5 py-1">
+                  <div className="w-10 h-10 rounded-xl bg-brand-50 group-hover:bg-brand-100 flex items-center justify-center transition-colors">
+                    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" className="text-brand-500">
+                      <path d="M10 13V3M6 7l4-4 4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M3 14v1a2 2 0 002 2h10a2 2 0 002-2v-1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                    </svg>
+                  </div>
+                  <p className="text-sm font-body font-medium text-slate-600">
+                    <span className="text-brand-600">Click to upload</span> or drag & drop
+                  </p>
+                  <p className="text-xs font-body text-slate-400">PNG, JPG, WEBP up to 10MB</p>
+                </div>
+              )}
+            </div>
+
+            {uploadError && (
+              <p className="mt-1.5 text-xs font-body text-amber-600 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+                ⚠️ {uploadError}
+              </p>
+            )}
+
+            {/* Image previews */}
+            {images.length > 0 && (
+              <div className="flex flex-wrap gap-2 mt-3">
+                {images.map((img, idx) => (
+                  <div key={idx} className="relative group/img w-16 h-16 rounded-xl overflow-hidden border border-surface-200 bg-surface-100">
+                    <img src={img.src} alt="" className="w-full h-full object-cover" />
+                    <button
+                      onClick={(e) => { e.stopPropagation(); removeImage(idx); }}
+                      className="absolute inset-0 bg-black/50 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                        <path d="M1 1l12 12M13 1L1 13" stroke="white" strokeWidth="2" strokeLinecap="round" />
+                      </svg>
+                    </button>
+                    {idx === 0 && (
+                      <span className="absolute bottom-0 left-0 right-0 text-center text-white text-[9px] font-body font-bold bg-brand-600/80 py-0.5">
+                        MAIN
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Name */}
           <div>
@@ -141,7 +262,7 @@ const ProductModal = ({ isOpen, onClose, onSave, categories, editProduct }) => {
           {/* Price + Status row */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-body font-medium text-slate-700 mb-1.5">Regular Price (₹)</label>
+              <label className="block text-sm font-body font-medium text-slate-700 mb-1.5">Price (₹)</label>
               <input
                 type="number"
                 name="regular_price"
@@ -178,9 +299,7 @@ const ProductModal = ({ isOpen, onClose, onSave, categories, editProduct }) => {
             />
             {categories.length > 0 && (
               <datalist id="category-suggestions">
-                {categories.map((c) => (
-                  <option key={c.id} value={c.name} />
-                ))}
+                {categories.map((c) => <option key={c.id} value={c.name} />)}
               </datalist>
             )}
           </div>
@@ -210,17 +329,17 @@ const ProductModal = ({ isOpen, onClose, onSave, categories, editProduct }) => {
               className="input-field resize-none"
             />
           </div>
-        </form>
+        </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-surface-100 bg-surface-50 rounded-b-2xl">
-          <button type="button" onClick={onClose} className="btn-secondary text-sm">
+        <div className="flex items-center justify-end gap-3 px-5 sm:px-6 py-4 border-t border-surface-100 bg-surface-50 rounded-b-2xl">
+          <button type="button" onClick={onClose} className="btn-secondary text-sm flex-1 sm:flex-none justify-center">
             Cancel
           </button>
           <button
             onClick={handleSubmit}
-            disabled={saving}
-            className="btn-primary text-sm disabled:opacity-60 disabled:cursor-not-allowed"
+            disabled={saving || uploading}
+            className="btn-primary text-sm flex-1 sm:flex-none justify-center disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {saving ? (
               <>
